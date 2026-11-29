@@ -70,8 +70,84 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Validate and extract source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_PATH="source.zip"
+
+          if [[ ! -f "$ZIP_PATH" ]]; then
+            echo "ERROR: source.zip tidak ditemukan."
+            exit 1
+          fi
+
+          rm -rf android-project
+          mkdir -p android-project
+
+          unzip -q "$ZIP_PATH" -d android-project
+
+          mapfile -t SETTINGS_FILES < <(
+            find android-project \
+              -type f \
+              \( -name settings.gradle.kts \
+                 -o -name settings.gradle \) \
+              -print
+          )
+
+          if [[ ${#SETTINGS_FILES[@]} -ne 1 ]]; then
+            echo "ERROR: Harus ada tepat satu settings.gradle(.kts)."
+            exit 1
+          fi
+
+          PROJECT_ROOT="$(dirname "${SETTINGS_FILES[0]}")"
+
+          if [[ ! -f "$PROJECT_ROOT/app/build.gradle.kts" ]] &&
+             [[ ! -f "$PROJECT_ROOT/app/build.gradle" ]]; then
+            echo "ERROR: app/build.gradle tidak ditemukan."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_ROOT" >> "$GITHUB_ENV"
+
+          echo "Proyek Android ditemukan di: $PROJECT_ROOT"
+
       - name: Build APK
-        run: gradle --no-daemon assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+
+          echo "Membangun proyek dari: $(pwd)"
+
+          gradle --no-daemon --stacktrace assembleDebug
+
+          APK="$(find app/build/outputs/apk/debug \
+            -maxdepth 1 \
+            -type f \
+            -name '*.apk' \
+            | head -n 1)"
+
+          if [[ -z "$APK" ]]; then
+            echo "ERROR: APK debug tidak ditemukan."
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/release"
+
+          cp "$APK" \
+            "$GITHUB_WORKSPACE/release/Dewi-Anjani-Live.apk"
+
+          echo "APK berhasil dibuat: $APK"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dewi-Anjani-Live-APK
+          path: release/Dewi-Anjani-Live.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
